@@ -1,6 +1,6 @@
 # Pruebas de replicación en CockroachDB
 
-Cluster de 3 nodos definido en `docker-compose.yml`. Todos los comandos se ejecutan desde la carpeta `distributed-db/`.
+Cluster de 3 nodos definido en `docker-compose.yml`. Todos los comandos se ejecutan desde la carpeta `SQL/`.
 
 | Nodo   | Contenedor | SQL (host) | Consola web             |
 |--------|------------|------------|-------------------------|

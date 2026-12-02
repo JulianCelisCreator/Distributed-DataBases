@@ -1,0 +1,86 @@
+# Replica set de MongoDB con 3 nodos (sin autenticación, solo para clase)
+# Un nodo es PRIMARY (acepta escrituras) y los otros dos SECONDARY (copias).
+# Si el primario cae, los otros votan y eligen uno nuevo automáticamente.
+
+x-nodo: &nodo
+  image: mongo:8.0
+  # --replSet: nombre del replica set al que pertenece el nodo
+  # --bind_ip_all: escuchar en todas las interfaces (si no, solo localhost dentro del contenedor)
+  command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+  healthcheck:
+    test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+    interval: 5s
+    timeout: 5s
+    retries: 10
+
+services:
+  mongo1:
+    <<: *nodo
+    container_name: mongo1
+    hostname: mongo1
+    volumes:
+      - datos-mongo1:/data/db
+    ports:
+      - "27017:27017"
+
+  mongo2:
+    <<: *nodo
+    container_name: mongo2
+    hostname: mongo2
+    volumes:
+      - datos-mongo2:/data/db
+    ports:
+      - "27018:27017"
+
+  mongo3:
+    <<: *nodo
+    container_name: mongo3
+    hostname: mongo3
+    volumes:
+      - datos-mongo3:/data/db
+    ports:
+      - "27019:27017"
+
+  # Inicia el replica set una sola vez y carga DDL + DML; luego termina.
+  # Si el replica set ya existía (volúmenes con datos) no vuelve a cargar nada.
+  init:
+    image: mongo:8.0
+    container_name: mongo-init
+    depends_on:
+      mongo1: { condition: service_healthy }
+      mongo2: { condition: service_healthy }
+      mongo3: { condition: service_healthy }
+    volumes:
+      - ./DDL.js:/scripts/DDL.js:ro
+      - ./DML.js:/scripts/DML.js:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        if mongosh --host mongo1 --quiet --eval "rs.status().ok" > /dev/null 2>&1; then
+          echo "Replica set ya iniciado, no se recargan los datos"
+          exit 0
+        fi
+        echo "Iniciando replica set rs0..."
+        mongosh --host mongo1 --quiet --eval '
+          rs.initiate({
+            _id: "rs0",
+            members: [
+              { _id: 0, host: "mongo1:27017", priority: 2 },
+              { _id: 1, host: "mongo2:27017" },
+              { _id: 2, host: "mongo3:27017" }
+            ]
+          })'
+        until mongosh --host mongo1 --quiet --eval "db.hello().isWritablePrimary" | grep -q true; do
+          echo "Esperando a que se elija el primario..."
+          sleep 2
+        done
+        echo "Cargando DDL y DML en el primario..."
+        mongosh --host mongo1 --quiet /scripts/DDL.js
+        mongosh --host mongo1 --quiet /scripts/DML.js
+        echo "Listo"
+    restart: "no"
+
+volumes:
+  datos-mongo1:
+  datos-mongo2:
+  datos-mongo3:
